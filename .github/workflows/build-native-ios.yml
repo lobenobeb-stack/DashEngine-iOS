@@ -78,6 +78,25 @@ jobs:
 
           df -h
 
+      - name: Fix Unreal dependency CDN
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["UE_ROOT"])
+          count = 0
+          for file in root.rglob("*.gitdeps.xml"):
+              old = file.read_bytes()
+              new = old.replace(b"http://cdn.unrealengine.com", b"https://cdn.unrealengine.com")
+              if new != old:
+                  file.write_bytes(new)
+                  count += 1
+                  print("Patched:", file)
+          print("Patched manifests:", count)
+          if not count:
+              raise SystemExit("No HTTP CDN manifest found; inspect dependency downloader")
+          PY
+
       - name: Install Unreal dependencies
         run: |
           set -o pipefail
@@ -147,6 +166,7 @@ jobs:
 
       - name: Upload compiler logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: DashEngine-Compiler-Logs
