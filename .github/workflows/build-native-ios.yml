@@ -78,24 +78,23 @@ jobs:
 
           df -h
 
-      - name: Fix Unreal dependency CDN
+      - name: Install official UE dependency manifest
+        env:
+          GH_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          root = Path(os.environ["UE_ROOT"])
-          count = 0
-          for file in root.rglob("*.gitdeps.xml"):
-              old = file.read_bytes()
-              new = old.replace(b"http://cdn.unrealengine.com", b"https://cdn.unrealengine.com")
-              if new != old:
-                  file.write_bytes(new)
-                  count += 1
-                  print("Patched:", file)
-          print("Patched manifests:", count)
-          if not count:
-              raise SystemExit("No HTTP CDN manifest found; inspect dependency downloader")
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          gh release download "$UE_VERSION" --repo EpicGames/UnrealEngine --pattern Commit.gitdeps.xml --dir "$tmp"
+          python3 - "$tmp/Commit.gitdeps.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.tag != "DependencyManifest":
+              raise SystemExit("Unexpected dependency manifest")
+          print("Official dependency manifest validated")
           PY
+          cp "$tmp/Commit.gitdeps.xml" "$UE_ROOT/Engine/Build/Commit.gitdeps.xml"
+          rm -rf "$tmp"
 
       - name: Install Unreal dependencies
         run: |
