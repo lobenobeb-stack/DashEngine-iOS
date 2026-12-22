@@ -1,0 +1,328 @@
+# Manual Codemagic alternative; GitHub Actions remains unchanged.
+# Create a secure environment variable group named ue_access containing UE_GITHUB_TOKEN.
+# UE4.27.2 is legacy Intel Mac tooling; device target remains ARM64.
+# Signing/installation is not validated by this workflow.
+workflows:
+  dash-native-ios:
+    name: Dash Engine native iOS (experimental)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: 16.2
+      groups:
+        - ue_access
+    scripts:
+      - name: "Preflight: Xcode, Metal, Rosetta and project assets"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          uname -m
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --find metal
+          arch -x86_64 /usr/bin/true || { echo "Rosetta required for UE4.27 Mac tools"; exit 1; }
+          command -v gh
+          command -v git-lfs
+          test -n "${UE_GITHUB_TOKEN:-}" || { echo "Missing secure UE_GITHUB_TOKEN in ue_access group"; exit 1; }
+          git lfs pull
+          for file in \
+            "DashEngine.uproject" \
+            "Source/DashEngine/Private/DashDeckCore.h" \
+            "Source/DashEngine/Private/DashTouchViewport.cpp" \
+            "Source/DashEngine/Private/DashTouchViewport.h" \
+            "Content/DashLaunchArt/Backdrop.png"
+          do
+            if [ ! -f "$file" ]; then
+              echo "::error::Missing required file: $file"
+              exit 1
+            fi
+            echo "Verified: $file"
+          done
+          if head -c 100 Content/DashLaunchArt/Backdrop.png | grep -q 'version https://git-lfs.github.com/spec/v1'; then
+            echo "Launcher art is still a Git LFS pointer"; exit 1
+          fi
+          df -h
+      - name: "Fetch licensed Unreal Engine source"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          if [ -e "$UE_ROOT" ]; then
+            echo "Unexpected pre-existing engine directory"; exit 1
+          fi
+          # Pass the token through an ephemeral askpass helper rather than a clone URL.
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *) printf '%s\n' "$UE_GITHUB_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --depth 1 --branch "$UE_VERSION" https://github.com/EpicGames/UnrealEngine.git "$UE_ROOT"
+      - name: "Install official dependency manifest"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          export GH_TOKEN="$UE_GITHUB_TOKEN"
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          gh release download "$UE_VERSION" --repo EpicGames/UnrealEngine --pattern Commit.gitdeps.xml --dir "$tmp"
+          python3 - "$tmp/Commit.gitdeps.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.tag != "DependencyManifest":
+              raise SystemExit("Unexpected dependency manifest")
+          print("Official dependency manifest validated")
+          PY
+          cp "$tmp/Commit.gitdeps.xml" "$UE_ROOT/Engine/Build/Commit.gitdeps.xml"
+          rm -rf "$tmp"
+      - name: "Install Unreal Engine dependencies"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          cd "$UE_ROOT"
+          
+          arch -x86_64 /bin/bash Setup.sh \
+            -exclude=Win32 \
+            -exclude=Win64 \
+            -exclude=Linux \
+            -exclude=Android \
+            -exclude=TVOS \
+            -exclude=HTML5 \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/setup.log"
+          
+          df -h
+      - name: "Patch Apple Clang compatibility"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          python3 - <<'PY'
+          import os, re, subprocess
+          from pathlib import Path
+          root = Path(os.environ["UE_ROOT"]) / "Engine/Source"
+          p = root / "Runtime/CoreUObject/Public/UObject/ScriptInterface.h"
+          s = p.read_text()
+          s, n = re.subn(r'(\bclass\s+(?:COREUOBJECT_API\s+)?FScriptInterface\s*\{)', r'\1\n\ttemplate<typename> friend class TScriptInterface;', s, count=1)
+          if n != 1:
+              raise SystemExit("FScriptInterface declaration not found")
+          p.write_text(s)
+          print("Patched ScriptInterface template access")
+          fbx = root / "ThirdParty/FBX/2020.2/include/fbxsdk/core/base/fbxredblacktree.h"
+          s = fbx.read_text()
+          fbx.write_text(s.replace("mLefttChild", "mLeftChild"))
+          print("Corrected FBX member typo")
+          ws = root / "ThirdParty/libWebSockets/libwebsockets/include/Mac/libwebsockets.h"
+          s = ws.read_text()
+          names = set(re.findall(r'\bHTTP_STATUS_[A-Z0-9_]+\b', s))
+          if not names:
+              raise SystemExit("WebSocket HTTP enum not found")
+          # Rename only the bundled header's enum constants, avoiding SDK collisions.
+          s = re.sub(r'\bHTTP_STATUS_[A-Z0-9_]+\b', lambda m: "UE_LWS_" + m.group(), s)
+          ws.write_text(s)
+          print("Namespaced bundled WebSocket HTTP constants")
+          # Older Clang releases do not recognize all newer diagnostics.
+          flags = [
+              "-Wno-deprecated-builtins",
+              "-Wno-bitwise-instead-of-logical",
+              "-Wno-unused-but-set-variable",
+              "-Wno-error=single-bit-bitfield-constant-conversion",
+              "-Wno-error=vla-cxx-extension",
+              "-Wno-error=ordered-compare-function-pointers",
+              "-Wno-error=invalid-unevaluated-string",
+          ]
+          supported = []
+          for flag in flags:
+              result = subprocess.run(
+                  ["xcrun", "clang++", "-Werror=unknown-warning-option", flag,
+                   "-x", "c++", "-fsyntax-only", "-"], input=b"int main() { return 0; }",
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+              if result.returncode == 0:
+                  supported.append(flag)
+              else:
+                  print("Skipping unsupported flag:", flag)
+          print("Supported compatibility flags:", supported)
+          count = 0
+          for p in (root / "Programs/UnrealBuildTool/Platform").rglob("*ToolChain.cs"):
+              if p.parent.name not in ("Mac", "IOS", "Apple"):
+                  continue
+              s = p.read_text()
+              new = s.replace("-Werror", "-Werror " + " ".join(supported))
+              if new != s:
+                  p.write_text(new)
+                  count += 1
+                  print("Patched warning policy:", p)
+          if not count:
+              raise SystemExit("No Apple toolchain warning flags found")
+          PY
+      - name: "Generate engine project files"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          cd "$UE_ROOT"
+          
+          arch -x86_64 /bin/bash GenerateProjectFiles.sh \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/generate.log"
+      - name: "Compile native ARM64 iOS game"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          
+          arch -x86_64 /bin/bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            DashEngine IOS Development \
+            -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
+            > "$RUNNER_TEMP/build-logs/ios.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/ios.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/ios.log"
+            exit 1
+          }
+      - name: "Compile Unreal Editor under Rosetta"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          
+          arch -x86_64 /bin/bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            UE4Editor Mac Development \
+            > "$RUNNER_TEMP/build-logs/editor.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/editor.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/editor.log"
+            exit 1
+          }
+          
+          df -h
+      - name: "Compile shader worker"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          
+          arch -x86_64 /bin/bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            ShaderCompileWorker Mac Development \
+            > "$RUNNER_TEMP/build-logs/shaders.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/shaders.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/shaders.log"
+            exit 1
+          }
+      - name: "Compile Dash Engine Editor"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          set -o pipefail
+          
+          arch -x86_64 /bin/bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            DashEngineEditor Mac Development \
+            -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
+            > "$RUNNER_TEMP/build-logs/dash-editor.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/dash-editor.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/dash-editor.log"
+            exit 1
+          }
+      - name: "Cook and package real iOS IPA"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          export uebp_CodeSignWhenStaging=false
+          mkdir -p "$RUNNER_TEMP/ipa"
+          arch -x86_64 /bin/bash "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+            -project="$CM_BUILD_DIR/DashEngine.uproject" -platform=IOS \
+            -clientconfig=Development -skipbuild -nocompileeditor -cook -stage -pak -package \
+            -archive -archivedirectory="$RUNNER_TEMP/ipa" -unattended -nop4 -utf8output \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/package.log"
+      - name: "Verify IPA archive and executable"
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export UE_ROOT="$HOME/dash-ue-4.27.2"
+          export UE_VERSION="4.27.2-release"
+          export RUNNER_TEMP="$CM_BUILD_DIR/codemagic-output"
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib, zipfile, tempfile, subprocess
+          root = Path("codemagic-output/ipa")
+          ipas = sorted(root.rglob("*.ipa"))
+          if not ipas:
+              raise SystemExit("Packaging did not produce an IPA")
+          for ipa in ipas:
+              with zipfile.ZipFile(ipa) as z:
+                  if z.testzip() is not None:
+                      raise SystemExit(f"Invalid archive: {ipa}")
+                  plists = [n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/") == 2]
+                  if len(plists) != 1:
+                      raise SystemExit(f"Expected one application in {ipa}")
+                  info = plistlib.loads(z.read(plists[0]))
+                  executable = plists[0].rsplit("/",1)[0] + "/" + info["CFBundleExecutable"]
+                  if executable not in z.namelist():
+                      raise SystemExit("Missing native executable")
+                  with tempfile.TemporaryDirectory() as d:
+                      binary = Path(d) / "game"
+                      binary.write_bytes(z.read(executable))
+                      subprocess.run(["xcrun", "lipo", "-verify_arch", "arm64", str(binary)], check=True)
+                  print("Verified IPA payload and ARM64 executable:", ipa)
+          PY
+    artifacts:
+      - codemagic-output/ipa/**/*.ipa
+      - codemagic-output/build-logs/*.log
