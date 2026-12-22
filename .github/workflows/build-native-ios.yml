@@ -2,9 +2,18 @@ name: Dash Engine Native iOS
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ios-launcher
+    paths:
+      - '.github/workflows/build-native-ios.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: dash-native-ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-ios:
