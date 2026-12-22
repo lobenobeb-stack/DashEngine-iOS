@@ -59,6 +59,21 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           df -h
 
+      - name: Free unused runner SDK storage
+        run: |
+          set -e
+          active="$(xcode-select -p)"
+          echo "Keeping active Xcode: $active"
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            case "$active" in "$app"/*) continue ;; esac
+            if [ "$(cd "$app" && pwd -P)" = "$(cd "$active/../.." && pwd -P)" ]; then continue; fi
+            [ -L "$app" ] && continue
+            echo "Removing unused runner Xcode: $app"
+            sudo rm -rf "$app"
+          done
+          df -h
+
       - name: Download Unreal Engine 4.27.2
         env:
           UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
@@ -125,12 +140,25 @@ jobs:
               raise SystemExit("FScriptInterface declaration not found")
           p.write_text(s)
           print("Patched ScriptInterface template access")
+          fbx = root / "ThirdParty/FBX/2020.2/include/fbxsdk/core/base/fbxredblacktree.h"
+          s = fbx.read_text()
+          fbx.write_text(s.replace("mLefttChild", "mLeftChild"))
+          print("Corrected FBX member typo")
+          ws = root / "ThirdParty/libWebSockets/libwebsockets/include/Mac/libwebsockets.h"
+          s = ws.read_text()
+          names = set(re.findall(r'\bHTTP_STATUS_[A-Z0-9_]+\b', s))
+          if not names:
+              raise SystemExit("WebSocket HTTP enum not found")
+          # Rename only the bundled header's enum constants, avoiding SDK collisions.
+          s = re.sub(r'\bHTTP_STATUS_[A-Z0-9_]+\b', lambda m: "UE_LWS_" + m.group(), s)
+          ws.write_text(s)
+          print("Namespaced bundled WebSocket HTTP constants")
           count = 0
           for p in (root / "Programs/UnrealBuildTool/Platform").rglob("*ToolChain.cs"):
               if p.parent.name not in ("Mac", "IOS", "Apple"):
                   continue
               s = p.read_text()
-              new = s.replace("-Werror", "-Werror -Wno-deprecated-builtins -Wno-bitwise-instead-of-logical -Wno-unused-but-set-variable")
+              new = s.replace("-Werror", "-Werror -Wno-deprecated-builtins -Wno-bitwise-instead-of-logical -Wno-unused-but-set-variable -Wno-error=single-bit-bitfield-constant-conversion -Wno-error=vla-cxx-extension -Wno-error=ordered-compare-function-pointers")
               if new != s:
                   p.write_text(new)
                   count += 1
