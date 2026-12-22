@@ -1,3 +1,17 @@
+# Dash Engine 1.3 for iOS
+
+I'm [lobenobeb-stack](https://github.com/lobenobeb-stack), and I'm working on an unofficial iOS port of **Dash Engine 1.3**. My goal is to get the Unreal Engine 4.27 project running on iPhone. The port is still in development.
+
+## Credits
+
+Thanks to **GalaxySoftware** and **TravDarkFox** for creating the [original Dash Engine](https://github.com/GalaxySoftwareStudio/DashEngine), and to **YakuzaBalooza** for developing [Dash Engine 1.3](https://github.com/YakuzaBalooza/Dash-Engine-1.3), the version I'm porting. You can find the full project credits under **Credits** in the original demo's main menu.
+
+## Original Dash Engine 1.3 documentation
+
+The original setup guide below covers desktop development with Unreal Engine 4.27.
+
+---
+
 # IMPORTANT
 ***This version of Dash Engine is NOT compatible with prior versions of the framework. Do not attempt to copy files from 1.3 to prior vrsions, as you're likely to encounter errors.***
 
