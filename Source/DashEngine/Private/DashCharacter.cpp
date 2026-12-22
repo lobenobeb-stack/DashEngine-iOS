@@ -1,3 +1,4 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 // Copyright 2019 Edited by GalaxySoftware for DashEngine 1.0.5
 // Read LICENSE file for details about permission to use this software. //
 // Uses code from Epic Games:
@@ -137,7 +138,7 @@ void ADashCharacter::LaunchCharacterRotated(FVector LaunchVelocity, bool bHorizo
 	}
 }
 
-FORCEINLINE class UDashCharacterMovementComponent* ADashCharacter::GetDashCharacterMovement() const
+class UDashCharacterMovementComponent* ADashCharacter::GetDashCharacterMovement() const
 {
 	return Cast<UDashCharacterMovementComponent>(GetMovementComponent());
 }

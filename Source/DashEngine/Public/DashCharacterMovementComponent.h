@@ -1,3 +1,4 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 // Copyright 2019 Edited by GalaxySoftware for DashEngine
 // Read LICENSE file for details about permission to use this software. //
 // Uses code from Epic Games:
@@ -648,7 +649,7 @@ protected:
 	*
 	* @param NewCustomGravityDirection - New custom gravity direction, assumes it is normalized.
 	*/
-	FORCEINLINE void SetCustomGravityDirection(const FVector& NewCustomGravityDirection);
+	void SetCustomGravityDirection(const FVector& NewCustomGravityDirection);
 
 protected:
 	/**
@@ -740,7 +741,7 @@ protected:
 	*
 	* @return Current X rotation axis of the updated component.
 	*/
-	FORCEINLINE FVector GetComponentAxisX() const;
+	FVector GetComponentAxisX() const;
 
 protected:
 	/**
@@ -748,7 +749,7 @@ protected:
 	*
 	* @return Current Z rotation axis of the updated component.
 	*/
-	FORCEINLINE FVector GetComponentAxisZ() const;
+	FVector GetComponentAxisZ() const;
 
 public:
 	/**

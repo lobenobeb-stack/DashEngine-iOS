@@ -1,3 +1,4 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 ////////////////////////////////////////////////////////////
 //
 // Copyright (C) 2019 GalaxySoftware Studio
@@ -76,6 +77,7 @@ void UDashActorComponent::PostInitProperties()
 			OnConstructed_InGame();
 			break;
 		}
+		default: break;
 	};
 
 

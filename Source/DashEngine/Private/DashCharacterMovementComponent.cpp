@@ -1,3 +1,4 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 // Copyright 2021 Edited by GalaxySoftware for DashEngine
 // Read LICENSE file for details about permission to use this software. //
 // Uses code from Epic Games:
@@ -3989,7 +3990,7 @@ void UDashCharacterMovementComponent::SetGravityDirection(const FVector& NewGrav
 	SetCustomGravityDirection(NewGravityDirection.GetSafeNormal());
 }
 
-FORCEINLINE void UDashCharacterMovementComponent::SetCustomGravityDirection(const FVector& NewCustomGravityDirection)
+void UDashCharacterMovementComponent::SetCustomGravityDirection(const FVector& NewCustomGravityDirection)
 {
 	bDirtyCustomGravityDirection = CustomGravityDirection != NewCustomGravityDirection;
 	CustomGravityDirection = NewCustomGravityDirection;
@@ -4061,7 +4062,7 @@ FRotator UDashCharacterMovementComponent::ConstrainComponentRotation(const FRota
 	return FRotationMatrix::MakeFromZX(GetComponentAxisZ(), Rotation.Vector()).Rotator();
 }
 
-FORCEINLINE FVector UDashCharacterMovementComponent::GetComponentAxisX() const
+FVector UDashCharacterMovementComponent::GetComponentAxisX() const
 {
 	// Fast simplification of FQuat::RotateVector() with FVector(1,0,0).
 	const FQuat ComponentRotation = UpdatedComponent->GetComponentQuat();
@@ -4071,7 +4072,7 @@ FORCEINLINE FVector UDashCharacterMovementComponent::GetComponentAxisX() const
 		ComponentRotation.Y * ComponentRotation.W * -2.0f) + QuatVector * (ComponentRotation.X * 2.0f);
 }
 
-FORCEINLINE FVector UDashCharacterMovementComponent::GetComponentAxisZ() const
+FVector UDashCharacterMovementComponent::GetComponentAxisZ() const
 {
 	// Fast simplification of FQuat::RotateVector() with FVector(0,0,1).
 	const FQuat ComponentRotation = UpdatedComponent->GetComponentQuat();
