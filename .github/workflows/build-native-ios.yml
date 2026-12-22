@@ -1,0 +1,108 @@
+name: Dash Engine Native iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 360
+
+    env:
+      UE_VERSION: 4.27.2-release
+      UE_ROOT: ${{ runner.temp }}/UnrealEngine
+
+    steps:
+      - name: Checkout Dash Engine
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Verify launcher
+        run: |
+          test -f DashEngine.uproject
+          test -f Source/DashEngine/Private/DashDeckCore.h
+          test -f Source/DashEngine/Private/DashTouchViewport.cpp
+          test -f Content/DashLaunchArt/Backdrop.png
+
+      - name: Check build environment
+        run: |
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h
+
+      - name: Download Unreal Engine 4.27.2
+        env:
+          UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
+        run: |
+          test -n "$UE_TOKEN"
+
+          git clone --depth 1 \
+            --branch "$UE_VERSION" \
+            "https://x-access-token:${UE_TOKEN}@github.com/EpicGames/UnrealEngine.git" \
+            "$UE_ROOT"
+
+          git -C "$UE_ROOT" remote set-url origin \
+            https://github.com/EpicGames/UnrealEngine.git
+
+      - name: Install Unreal dependencies
+        run: |
+          cd "$UE_ROOT"
+
+          ./Setup.sh \
+            -exclude=Win32 \
+            -exclude=Win64 \
+            -exclude=Linux \
+            -exclude=Android \
+            -exclude=TVOS \
+            -exclude=HTML5
+
+          df -h
+
+      - name: Generate engine project files
+        run: |
+          cd "$UE_ROOT"
+          ./GenerateProjectFiles.sh
+
+      - name: Compile Unreal Editor
+        run: |
+          mkdir -p "$RUNNER_TEMP/build-logs"
+
+          set -o pipefail
+
+          bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            UE4Editor Mac Development \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/editor.log"
+
+      - name: Compile shader worker
+        run: |
+          bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            ShaderCompileWorker Mac Development
+
+      - name: Compile Dash Engine Editor
+        run: |
+          bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            DashEngineEditor Mac Development \
+            -Project="$GITHUB_WORKSPACE/DashEngine.uproject"
+
+      - name: Compile native iOS game
+        run: |
+          set -o pipefail
+
+          bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
+            DashEngine IOS Development \
+            -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/ios.log"
+
+      - name: Upload compiler logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DashEngine-Compiler-Logs
+          path: ${{ runner.temp }}/build-logs
+          if-no-files-found: ignore
