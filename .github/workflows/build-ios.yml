@@ -3,6 +3,9 @@ name: Dash Engine iOS
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   ios-preflight:
     runs-on: macos-15
@@ -13,6 +16,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
+          persist-credentials: false
 
       - name: Check Apple toolchain
         run: |
@@ -25,10 +29,24 @@ jobs:
         env:
           UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
         run: |
-          test -n "$UE_TOKEN"
-          git -c "http.extraHeader=Authorization: Bearer $UE_TOKEN" \
-            ls-remote https://github.com/EpicGames/UnrealEngine.git \
-            refs/heads/4.27 refs/tags/4.27.2-release
+          test -n "$UE_TOKEN" || {
+            echo "Missing UE_GITHUB_TOKEN secret"
+            exit 1
+          }
+
+          git ls-remote \
+            "https://x-access-token:${UE_TOKEN}@github.com/EpicGames/UnrealEngine.git" \
+            HEAD
+
+          echo "Unreal Engine access verified"
+
+      - name: Verify Unreal Engine 4.27.2
+        env:
+          UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
+        run: |
+          git ls-remote --exit-code \
+            "https://x-access-token:${UE_TOKEN}@github.com/EpicGames/UnrealEngine.git" \
+            refs/tags/4.27.2-release
 
       - name: Verify launcher files
         run: |
@@ -37,4 +55,11 @@ jobs:
           test -f Source/DashEngine/Private/DashTouchViewport.h
           test -f Source/DashEngine/Private/DashDeckCore.h
           test -f Content/DashLaunchArt/Backdrop.png
-          echo "Launcher files verified"
+          echo "Launcher and touchscreen files verified"
+
+      - name: Preflight complete
+        run: |
+          echo "Dash Engine 1.3 preflight passed"
+          echo "Unreal Engine 4.27.2"
+          echo "Target: iOS ARM64"
+          echo "Launcher: DashDeck"
