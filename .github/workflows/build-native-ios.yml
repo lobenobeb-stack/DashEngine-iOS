@@ -13,25 +13,39 @@ jobs:
 
     env:
       UE_VERSION: 4.27.2-release
-      UE_ROOT: ${{ runner.temp }}/UnrealEngine
 
     steps:
+      - name: Initialize build environment
+        run: |
+          echo "UE_ROOT=$RUNNER_TEMP/UnrealEngine" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/build-logs"
+
       - name: Checkout Dash Engine
         uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
 
-      - name: Verify launcher
+      - name: Verify launcher and touchscreen
         run: |
-          test -f DashEngine.uproject
-          test -f Source/DashEngine/Private/DashDeckCore.h
-          test -f Source/DashEngine/Private/DashTouchViewport.cpp
-          test -f Content/DashLaunchArt/Backdrop.png
+          for file in \
+            "DashEngine.uproject" \
+            "Source/DashEngine/Private/DashDeckCore.h" \
+            "Source/DashEngine/Private/DashTouchViewport.cpp" \
+            "Source/DashEngine/Private/DashTouchViewport.h" \
+            "Content/DashLaunchArt/Backdrop.png"
+          do
+            if [ ! -f "$file" ]; then
+              echo "::error::Missing required file: $file"
+              exit 1
+            fi
+            echo "Verified: $file"
+          done
 
       - name: Check build environment
         run: |
           uname -m
+          sw_vers
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           df -h
@@ -40,7 +54,10 @@ jobs:
         env:
           UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
         run: |
-          test -n "$UE_TOKEN"
+          test -n "$UE_TOKEN" || {
+            echo "::error::Missing UE_GITHUB_TOKEN"
+            exit 1
+          }
 
           git clone --depth 1 \
             --branch "$UE_VERSION" \
@@ -50,45 +67,58 @@ jobs:
           git -C "$UE_ROOT" remote set-url origin \
             https://github.com/EpicGames/UnrealEngine.git
 
+          df -h
+
       - name: Install Unreal dependencies
         run: |
+          set -o pipefail
           cd "$UE_ROOT"
 
-          ./Setup.sh \
+          bash Setup.sh \
             -exclude=Win32 \
             -exclude=Win64 \
             -exclude=Linux \
             -exclude=Android \
             -exclude=TVOS \
-            -exclude=HTML5
+            -exclude=HTML5 \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/setup.log"
 
           df -h
 
       - name: Generate engine project files
         run: |
+          set -o pipefail
           cd "$UE_ROOT"
-          ./GenerateProjectFiles.sh
+
+          bash GenerateProjectFiles.sh \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/generate.log"
 
       - name: Compile Unreal Editor
         run: |
-          mkdir -p "$RUNNER_TEMP/build-logs"
-
           set -o pipefail
 
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             UE4Editor Mac Development \
             2>&1 | tee "$RUNNER_TEMP/build-logs/editor.log"
 
+          df -h
+
       - name: Compile shader worker
         run: |
+          set -o pipefail
+
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
-            ShaderCompileWorker Mac Development
+            ShaderCompileWorker Mac Development \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/shaders.log"
 
       - name: Compile Dash Engine Editor
         run: |
+          set -o pipefail
+
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             DashEngineEditor Mac Development \
-            -Project="$GITHUB_WORKSPACE/DashEngine.uproject"
+            -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/dash-editor.log"
 
       - name: Compile native iOS game
         run: |
@@ -99,6 +129,13 @@ jobs:
             -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
             2>&1 | tee "$RUNNER_TEMP/build-logs/ios.log"
 
+      - name: Check compilation output
+        run: |
+          find "$GITHUB_WORKSPACE/Binaries" \
+            -type f -print
+
+          df -h
+
       - name: Upload compiler logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -106,3 +143,4 @@ jobs:
           name: DashEngine-Compiler-Logs
           path: ${{ runner.temp }}/build-logs
           if-no-files-found: ignore
+          retention-days: 3
