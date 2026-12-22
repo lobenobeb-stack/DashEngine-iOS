@@ -1,0 +1,40 @@
+name: Dash Engine iOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ios-preflight:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Dash Engine
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check Apple toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h
+
+      - name: Verify Unreal Engine access
+        env:
+          UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
+        run: |
+          test -n "$UE_TOKEN"
+          git -c "http.extraHeader=Authorization: Bearer $UE_TOKEN" \
+            ls-remote https://github.com/EpicGames/UnrealEngine.git \
+            refs/heads/4.27 refs/tags/4.27.2-release
+
+      - name: Verify launcher files
+        run: |
+          test -f DashEngine.uproject
+          test -f Source/DashEngine/Private/DashTouchViewport.cpp
+          test -f Source/DashEngine/Private/DashTouchViewport.h
+          test -f Source/DashEngine/Private/DashDeckCore.h
+          test -f Content/DashLaunchArt/Backdrop.png
+          echo "Launcher files verified"
