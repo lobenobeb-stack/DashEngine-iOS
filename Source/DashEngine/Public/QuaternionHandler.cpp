@@ -1,7 +1,8 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 #include "QuaternionHandler.h"
-#include "GenericPlatformMath.h"
+#include "GenericPlatform/GenericPlatformMath.h"
 #include "DashEngine.h"
-#include "Quat.h"
+#include "Math/Quat.h"
 
 
 FRotator UQuaternionHandler::QuatToRotator(FQuat Quaternion)

@@ -1,7 +1,8 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 #include "Editor/UnrealEd/Classes/Editor/EditorEngine.h"
 #include "Editor/UnrealEd/Public/Editor.h"
 #include "Editor/ContentBrowser/Public/ContentBrowserModule.h"

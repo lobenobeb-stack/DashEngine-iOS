@@ -1,3 +1,4 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 // Copyright 2019 Edited by GalaxySoftware for DashEngine 1.0.5
 // Read LICENSE file for details about permission to use this software. //
 // Uses code from Epic Games:
@@ -52,7 +53,7 @@ public:
 
 public:
 	/** Returns DashCharacterMovement subobject **/
-	FORCEINLINE class UDashCharacterMovementComponent* GetDashCharacterMovement() const;
+	class UDashCharacterMovementComponent* GetDashCharacterMovement() const;
 
 public:
 	/** Axis name for "move forward/back" control. This should match an Axis Binding in your input settings */

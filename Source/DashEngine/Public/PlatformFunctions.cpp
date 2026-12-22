@@ -1,24 +1,28 @@
+// Modified for the Dash Engine 1.3 iOS development copy.
 #include "PlatformFunctions.h"
 #include "DashEngine.h"
+#include "HAL/PlatformMisc.h"
+#include "Engine/Blueprint.h"
+#include "UObject/ObjectRedirector.h"
 
 FString UPlatformFunctions::GetCPUBrandName()
 {
-	return FWindowsPlatformMisc::GetCPUBrand();
+	return FPlatformMisc::GetCPUBrand();
 }
 
 FString UPlatformFunctions::GetCPUVendorName()
 {
-	return FWindowsPlatformMisc::GetCPUVendor();
+	return FPlatformMisc::GetCPUVendor();
 }
 
 FString UPlatformFunctions::GetGPUBrandName()
 {
-	return FWindowsPlatformMisc::GetPrimaryGPUBrand();
+	return FPlatformMisc::GetPrimaryGPUBrand();
 }
 
 int32 UPlatformFunctions::GetCPUCores()
 {
-	return FWindowsPlatformMisc::NumberOfCores();
+	return FPlatformMisc::NumberOfCores();
 }
 #if WITH_EDITOR
 TArray<FAssetData> UPlatformFunctions::GetContentBrowserSelectedItems()
