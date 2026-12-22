@@ -112,6 +112,33 @@ jobs:
 
           df -h
 
+      - name: Patch UE4 for modern Apple Clang
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["UE_ROOT"]) / "Engine/Source"
+          p = root / "Runtime/CoreUObject/Public/UObject/ScriptInterface.h"
+          s = p.read_text()
+          s, n = re.subn(r'(\bclass\s+(?:COREUOBJECT_API\s+)?FScriptInterface\s*\{)', r'\1\n\ttemplate<typename> friend class TScriptInterface;', s, count=1)
+          if n != 1:
+              raise SystemExit("FScriptInterface declaration not found")
+          p.write_text(s)
+          print("Patched ScriptInterface template access")
+          count = 0
+          for p in (root / "Programs/UnrealBuildTool/Platform").rglob("*ToolChain.cs"):
+              if p.parent.name not in ("Mac", "IOS", "Apple"):
+                  continue
+              s = p.read_text()
+              new = s.replace("-Werror", "-Werror -Wno-error=deprecated-builtins -Wno-error=bitwise-instead-of-logical -Wno-error=unused-but-set-variable")
+              if new != s:
+                  p.write_text(new)
+                  count += 1
+                  print("Patched warning policy:", p)
+          if not count:
+              raise SystemExit("No Apple toolchain warning flags found")
+          PY
+
       - name: Generate engine project files
         run: |
           set -o pipefail
@@ -163,12 +190,11 @@ jobs:
 
           df -h
 
-      - name: Upload compiler logs
+      - name: Print compiler log tails
         if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: DashEngine-Compiler-Logs
-          path: ${{ runner.temp }}/build-logs
-          if-no-files-found: ignore
-          retention-days: 3
+        run: |
+          for file in "$RUNNER_TEMP"/build-logs/*.log; do
+            [ -f "$file" ] || continue
+            echo "=== $file ==="
+            tail -n 80 "$file"
+          done
