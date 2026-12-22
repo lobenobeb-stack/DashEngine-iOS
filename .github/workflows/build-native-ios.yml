@@ -130,7 +130,7 @@ jobs:
               if p.parent.name not in ("Mac", "IOS", "Apple"):
                   continue
               s = p.read_text()
-              new = s.replace("-Werror", "-Werror -Wno-error=deprecated-builtins -Wno-error=bitwise-instead-of-logical -Wno-error=unused-but-set-variable")
+              new = s.replace("-Werror", "-Werror -Wno-deprecated-builtins -Wno-bitwise-instead-of-logical -Wno-unused-but-set-variable")
               if new != s:
                   p.write_text(new)
                   count += 1
@@ -153,7 +153,11 @@ jobs:
 
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             UE4Editor Mac Development \
-            2>&1 | tee "$RUNNER_TEMP/build-logs/editor.log"
+            > "$RUNNER_TEMP/build-logs/editor.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/editor.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/editor.log"
+            exit 1
+          }
 
           df -h
 
@@ -163,7 +167,11 @@ jobs:
 
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             ShaderCompileWorker Mac Development \
-            2>&1 | tee "$RUNNER_TEMP/build-logs/shaders.log"
+            > "$RUNNER_TEMP/build-logs/shaders.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/shaders.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/shaders.log"
+            exit 1
+          }
 
       - name: Compile Dash Engine Editor
         run: |
@@ -172,7 +180,11 @@ jobs:
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             DashEngineEditor Mac Development \
             -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
-            2>&1 | tee "$RUNNER_TEMP/build-logs/dash-editor.log"
+            > "$RUNNER_TEMP/build-logs/dash-editor.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/dash-editor.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/dash-editor.log"
+            exit 1
+          }
 
       - name: Compile native iOS game
         run: |
@@ -181,7 +193,11 @@ jobs:
           bash "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" \
             DashEngine IOS Development \
             -Project="$GITHUB_WORKSPACE/DashEngine.uproject" \
-            2>&1 | tee "$RUNNER_TEMP/build-logs/ios.log"
+            > "$RUNNER_TEMP/build-logs/ios.log" 2>&1 || {
+            grep -E 'error:|fatal error|Undefined symbols|No space left|ERROR:' "$RUNNER_TEMP/build-logs/ios.log" | tail -n 100 || true
+            tail -n 40 "$RUNNER_TEMP/build-logs/ios.log"
+            exit 1
+          }
 
       - name: Check compilation output
         run: |
