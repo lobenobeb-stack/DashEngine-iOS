@@ -11,7 +11,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Repository checks need no Mac and no secrets, so they run on a fast
+  # Linux runner instead of waiting in the macOS queue.
+  repo-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Dash Engine
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Verify launcher files and iOS configuration
+        run: python3 tools/ios_preflight.py
+
   ios-preflight:
+    needs: repo-preflight
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -20,11 +36,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
-
-      # Repository checks first: they need no secrets and fail fast with
-      # every problem listed, instead of hiding behind the token check.
-      - name: Verify launcher files and iOS configuration
-        run: python3 tools/ios_preflight.py
 
       - name: Check Apple toolchain
         run: |
