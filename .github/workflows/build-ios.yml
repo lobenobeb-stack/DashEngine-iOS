@@ -3,6 +3,13 @@ name: Dash Engine iOS
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: dash-engine-ios-preflight
+  cancel-in-progress: false
+
 jobs:
   ios-preflight:
     runs-on: macos-15
@@ -13,6 +20,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
+
+      # Repository checks first: they need no secrets and fail fast with
+      # every problem listed, instead of hiding behind the token check.
+      - name: Verify launcher files and iOS configuration
+        run: python3 tools/ios_preflight.py
 
       - name: Check Apple toolchain
         run: |
@@ -25,16 +37,10 @@ jobs:
         env:
           UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
         run: |
-          test -n "$UE_TOKEN"
+          if [ -z "$UE_TOKEN" ]; then
+            echo "::error::UE_GITHUB_TOKEN secret is not set. Add a GitHub token with access to EpicGames/UnrealEngine as the UE_GITHUB_TOKEN repository secret (Settings > Secrets and variables > Actions), then re-run this workflow."
+            exit 1
+          fi
           git -c "http.extraHeader=Authorization: Bearer $UE_TOKEN" \
             ls-remote https://github.com/EpicGames/UnrealEngine.git \
             refs/heads/4.27 refs/tags/4.27.2-release
-
-      - name: Verify launcher files
-        run: |
-          test -f DashEngine.uproject
-          test -f Source/DashEngine/Private/DashTouchViewport.cpp
-          test -f Source/DashEngine/Private/DashTouchViewport.h
-          test -f Source/DashEngine/Private/DashDeckCore.h
-          test -f Content/DashLaunchArt/Backdrop.png
-          echo "Launcher files verified"
